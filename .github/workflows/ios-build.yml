@@ -1,29 +1,70 @@
 
+
 name: Build WQFiles IPA
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '**'
+      - '.github/workflows/ios-build.yml'
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Build WQFiles
     runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
+    timeout-minutes: 60
 
-      - name: Extract source
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Xcode
         run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Extract WQFiles Source
+        run: |
+          mkdir -p source
           unzip -q WQFiles-0.9.40-Project-Patches-Workflow.zip -d source
 
-      - name: Build IPA
+      - name: Locate Build Script
         run: |
-          cd source
-          bash build.sh
+          BUILD_SCRIPT=$(find source -type f -name build.sh | head -n 1)
 
-      - name: Upload IPA
+          if [ -z "$BUILD_SCRIPT" ]; then
+            echo "ERROR: build.sh not found"
+            exit 1
+          fi
+
+          BUILD_DIR=$(dirname "$BUILD_SCRIPT")
+          echo "BUILD_DIR=$BUILD_DIR" >> "$GITHUB_ENV"
+
+          echo "Found: $BUILD_SCRIPT"
+
+      - name: Build WQFiles IPA
+        run: |
+          chmod +x "$BUILD_DIR/build.sh"
+
+          WQFILES_FINAL_IPA="$GITHUB_WORKSPACE/WQFiles.ipa" \
+          bash "$BUILD_DIR/build.sh"
+
+      - name: Verify IPA
+        run: |
+          test -s WQFiles.ipa
+          unzip -t WQFiles.ipa
+          echo "IPA verification passed"
+
+      - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WQFiles-IPA
-          path: source/WQFiles.ipa
+          name: WQFiles-Project-Patches-IPA
+          path: WQFiles.ipa
+          if-no-files-found: error
+          retention-days: 14
